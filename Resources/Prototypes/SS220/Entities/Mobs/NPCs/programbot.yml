@@ -1,0 +1,98 @@
+# © SS220, An EULA/CLA with a hosting restriction, full text: https://raw.githubusercontent.com/SerbiaStrong-220/space-station-14/master/CLA.txt
+
+- type: entity
+  parent: MobSiliconBase
+  id: MobProgramBot
+  name: programbot
+  description: A programmable utility bot.
+  components:
+  - type: Sprite
+    sprite: SS220/Mobs/Silicon/Bots/cleanbot.rsi
+    state: cleanbot
+  - type: Construction
+    graph: ProgramBot
+    node: bot
+  - type: MovementSpeedModifier
+    baseWalkSpeed: 2
+    baseSprintSpeed: 3
+  - type: ActivatableUI
+    key: enum.ProgramBotUiKey.Key
+    verbOnly: true
+    requiresComplex: false
+    blockSpectators: true
+  - type: UserInterface
+    interfaces:
+      enum.ProgramBotUiKey.Key:
+        type: ProgramBotBoundUserInterface
+  - type: ProgramBot
+
+- type: entity
+  parent: MobProgramBot
+  id: MobProgramBotDelivery
+  name: programbot delivery
+  description: A programmable utility bot with a cargo container.
+  components:
+  - type: Storage
+    grid:
+    - 0,0,6,3
+    maxItemSize: Huge
+  - type: ContainerContainer
+    containers:
+      storagebase: !type:Container
+        ents: []
+  - type: UserInterface
+    interfaces:
+      enum.ProgramBotUiKey.Key:
+        type: ProgramBotBoundUserInterface
+      enum.StorageUiKey.Key:
+        type: StorageBoundUserInterface
+
+- type: entity
+  parent: MobProgramBotDelivery
+  id: MobProgramBotTrashCollector
+  name: trash collector programbot
+  description: A programmable utility bot that collects nearby trash.
+  components:
+  - type: Storage
+    areaInsert: true
+    grid:
+    - 0,0,7,5
+    maxItemSize: Normal
+    whitelist:
+      tags:
+      - Trash
+      - Grenade
+      - ToyGrenade
+
+- type: entity
+  parent: MobProgramBotDelivery
+  id: MobProgramBotBotanist
+  name: botanist programbot
+  description: A programmable utility bot that collects nearby produce and seeds.
+  components:
+  - type: Storage
+    areaInsert: true
+    grid:
+    - 0,0,7,4
+    maxItemSize: Small
+    whitelist:
+      components:
+      - Produce
+      - Seed
+
+- type: entity
+  parent: MobProgramBot
+  id: MobProgramBotTank
+  name: programbot tank
+  description: A programmable utility bot with a 400-unit liquid tank.
+  components:
+  - type: SolutionContainerManager
+    solutions:
+      tank:
+        maxVol: 400
+  - type: RefillableSolution
+    solution: tank
+  - type: DrainableSolution
+    solution: tank
+  - type: ExaminableSolution
+    solution: tank

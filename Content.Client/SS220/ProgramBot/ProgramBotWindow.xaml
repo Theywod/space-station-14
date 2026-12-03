@@ -1,0 +1,46 @@
+<!-- © SS220, An EULA/CLA with a hosting restriction, full text: https://raw.githubusercontent.com/SerbiaStrong-220/space-station-14/master/CLA.txt -->
+
+<DefaultWindow
+    xmlns="https://spacestation14.io"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    x:Class="Content.Client.SS220.ProgramBot.ProgramBotWindow"
+    Title="{Loc programbot-ui-title}"
+    MinSize="420 480">
+    <BoxContainer Orientation="Vertical" Margin="8" SeparationOverride="6">
+        <Label Name="StatusLabel" Text="{Loc programbot-ui-status-stopped}" HorizontalAlignment="Center"/>
+        <Label Name="HintLabel" HorizontalAlignment="Center"/>
+        <CheckBox Name="LoopCheckBox" Text="{Loc programbot-ui-loop}"/>
+        <ItemList Name="StepsList" VerticalExpand="True" SelectMode="Single"/>
+        <BoxContainer Orientation="Horizontal">
+            <Label Text="{Loc programbot-ui-step-type}" VerticalAlignment="Center"/>
+            <OptionButton Name="TypeOption" HorizontalExpand="True"/>
+        </BoxContainer>
+        <BoxContainer Name="CoordsContainer" Orientation="Horizontal">
+            <Label Text="{Loc programbot-ui-x}" VerticalAlignment="Center"/>
+            <LineEdit Name="XLineEdit" HorizontalExpand="True"/>
+            <Label Text="{Loc programbot-ui-y}" VerticalAlignment="Center"/>
+            <LineEdit Name="YLineEdit" HorizontalExpand="True"/>
+        </BoxContainer>
+        <Label Name="CoordsHintLabel" Text="{Loc programbot-ui-hint-coords}" HorizontalAlignment="Center"/>
+        <BoxContainer Name="DurationContainer" Orientation="Horizontal" Visible="False">
+            <Label Text="{Loc programbot-ui-duration}" VerticalAlignment="Center"/>
+            <LineEdit Name="DurationLineEdit" HorizontalExpand="True"/>
+        </BoxContainer>
+        <BoxContainer Name="AmountContainer" Orientation="Horizontal" Visible="False">
+            <Label Text="{Loc programbot-ui-amount}" VerticalAlignment="Center"/>
+            <LineEdit Name="AmountLineEdit" HorizontalExpand="True"/>
+        </BoxContainer>
+        <BoxContainer Name="AnnouncementContainer" Orientation="Horizontal" Visible="False">
+            <Label Text="{Loc programbot-ui-announcement-text}" VerticalAlignment="Center"/>
+            <LineEdit Name="AnnouncementLineEdit" HorizontalExpand="True"/>
+        </BoxContainer>
+        <BoxContainer Orientation="Horizontal">
+            <Button Name="AddButton" Text="{Loc programbot-ui-add}" HorizontalExpand="True"/>
+            <Button Name="RemoveButton" Text="{Loc programbot-ui-remove}" HorizontalExpand="True" Disabled="True"/>
+        </BoxContainer>
+        <BoxContainer Orientation="Horizontal">
+            <Button Name="StartButton" Text="{Loc programbot-ui-start}" HorizontalExpand="True"/>
+            <Button Name="StopButton" Text="{Loc programbot-ui-stop}" HorizontalExpand="True" Disabled="True"/>
+        </BoxContainer>
+    </BoxContainer>
+</DefaultWindow>
