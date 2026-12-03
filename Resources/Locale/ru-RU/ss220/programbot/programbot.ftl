@@ -29,6 +29,7 @@ programbot-ui-amount = Количество, ед.:
 programbot-ui-add = Добавить
 programbot-ui-remove = Удалить
 programbot-ui-start = Запустить
+programbot-ui-pause = Пауза
 programbot-ui-stop = Остановить
 programbot-ui-step = { $number }. { $type } ({ $x }, { $y })
 programbot-ui-error-step = Ошибка на шаге { $number }

@@ -96,3 +96,18 @@
     solution: tank
   - type: ExaminableSolution
     solution: tank
+  - type: Destructible
+    thresholds:
+    - trigger:
+        !type: DamageTrigger
+        damage: 100
+      behaviors:
+      - !type: TriggerBehavior
+    - trigger:
+        !type: DamageTrigger
+        damage: 120
+      behaviors:
+      - !type: SpillBehavior
+        solution: tank
+      - !type: DoActsBehavior
+        acts: [ "Destruction" ]

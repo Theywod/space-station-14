@@ -37,6 +37,9 @@ public sealed partial class ProgramBotComponent : Component
     public bool Paused;
 
     [ViewVariables]
+    public bool PausedByUser;
+
+    [ViewVariables]
     public TimeSpan PausedAt;
 
     [ViewVariables]

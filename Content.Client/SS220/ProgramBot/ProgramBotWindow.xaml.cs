@@ -16,6 +16,7 @@ public sealed partial class ProgramBotWindow : DefaultWindow
     public event Action<ProgramBotAddStepMessage>? OnAddStep;
     public event Action<int>? OnRemoveStep;
     public event Action? OnStart;
+    public event Action? OnPause;
     public event Action? OnStop;
     public event Action<bool>? OnLoopChanged;
 
@@ -46,6 +47,7 @@ public sealed partial class ProgramBotWindow : DefaultWindow
         AddButton.OnPressed += _ => OnAddPressed();
         RemoveButton.OnPressed += _ => OnRemovePressed();
         StartButton.OnPressed += _ => OnStartPressed();
+        PauseButton.OnPressed += _ => OnPausePressed();
         StopButton.OnPressed += _ => OnStopPressed();
 
         LoopCheckBox.OnToggled += _ =>
@@ -157,14 +159,17 @@ public sealed partial class ProgramBotWindow : DefaultWindow
     private void UpdateButtons()
     {
         var running = _state?.Running ?? false;
+        var paused = _state?.Paused ?? false;
         var stepCount = _state?.Steps.Length ?? 0;
         var maxSteps = _state?.MaxSteps ?? 0;
         var hasSelection = StepsList.GetSelected().Any();
 
         AddButton.Disabled = running || stepCount >= maxSteps;
         RemoveButton.Disabled = running || !hasSelection;
-        StartButton.Disabled = running || stepCount == 0;
+        StartButton.Disabled = (running && !paused) || stepCount == 0;
+        PauseButton.Disabled = !running || paused;
         StopButton.Disabled = !running;
+        LoopCheckBox.Disabled = running;
         TypeOption.Disabled = running;
         XLineEdit.Editable = !running;
         YLineEdit.Editable = !running;
@@ -270,11 +275,20 @@ public sealed partial class ProgramBotWindow : DefaultWindow
 
     private void OnStartPressed()
     {
-        if (_state == null || _state.Running || _state.Steps.Length == 0)
+        if (_state == null || _state.Steps.Length == 0 || (_state.Running && !_state.Paused))
             return;
 
         HintLabel.Text = string.Empty;
         OnStart?.Invoke();
+    }
+
+    private void OnPausePressed()
+    {
+        if (_state == null || !_state.Running || _state.Paused)
+            return;
+
+        HintLabel.Text = string.Empty;
+        OnPause?.Invoke();
     }
 
     private void OnStopPressed()

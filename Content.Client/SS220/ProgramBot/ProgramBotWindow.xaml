@@ -40,6 +40,7 @@
         </BoxContainer>
         <BoxContainer Orientation="Horizontal">
             <Button Name="StartButton" Text="{Loc programbot-ui-start}" HorizontalExpand="True"/>
+            <Button Name="PauseButton" Text="{Loc programbot-ui-pause}" HorizontalExpand="True" Disabled="True"/>
             <Button Name="StopButton" Text="{Loc programbot-ui-stop}" HorizontalExpand="True" Disabled="True"/>
         </BoxContainer>
     </BoxContainer>

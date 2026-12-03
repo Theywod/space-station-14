@@ -1,6 +1,7 @@
 // © SS220, An EULA/CLA with a hosting restriction, full text: https://raw.githubusercontent.com/SerbiaStrong-220/space-station-14/master/CLA.txt
 
 using Content.Shared.Mobs;
+using Content.Shared.Mobs.Components;
 using Content.Shared.SS220.ProgramBot;
 using JetBrains.Annotations;
 using Robust.Shared.Timing;
@@ -30,7 +31,7 @@ public sealed partial class ProgramBotSystem : EntitySystem
         var query = EntityQueryEnumerator<ActiveProgramBotComponent, ProgramBotComponent>();
         while (query.MoveNext(out var uid, out _, out var component))
         {
-            // A paused or stopped bot can still have a marker pending deferred removal.
+            // The marker remains on paused or stopped bots; only update active programs.
             if (component.IsRunning && !component.Paused)
                 UpdateStep((uid, component));
         }
@@ -111,17 +112,10 @@ public sealed partial class ProgramBotSystem : EntitySystem
 
         if (args.NewMobState == MobState.Alive)
         {
-            if (!component.Paused)
+            if (!component.Paused || component.PausedByUser)
                 return;
 
-            component.Paused = false;
-
-            if (component.StepStarted)
-                component.StepStartedAt += _timing.CurTime - component.PausedAt;
-
-            component.PausedAt = default;
-            EnsureComp<ActiveProgramBotComponent>(ent);
-            UpdateUi(ent);
+            Resume(ent);
             return;
         }
 
@@ -183,25 +177,55 @@ public sealed partial class ProgramBotSystem : EntitySystem
         UpdateUi(ent);
     }
 
-    private void Pause(Entity<ProgramBotComponent> ent)
+    private void Pause(Entity<ProgramBotComponent> ent, bool byUser = false)
     {
-        if (ent.Comp.Paused)
+        var component = ent.Comp;
+        if (component.Paused)
+        {
+            if (byUser)
+                component.PausedByUser = true;
+
+            return;
+        }
+
+        component.Paused = true;
+        component.PausedByUser = byUser;
+        component.PausedAt = _timing.CurTime;
+        StopMovement(ent.Owner);
+        UpdateUi(ent);
+    }
+
+    private void Resume(Entity<ProgramBotComponent> ent)
+    {
+        var component = ent.Comp;
+        if (!component.Paused)
             return;
 
-        RemCompDeferred<ActiveProgramBotComponent>(ent);
-        ent.Comp.Paused = true;
-        ent.Comp.PausedAt = _timing.CurTime;
-        StopMovement(ent.Owner);
+        if (!TryComp<MobStateComponent>(ent, out var mobState) || mobState.CurrentState != MobState.Alive)
+        {
+            component.PausedByUser = false;
+            UpdateUi(ent);
+            return;
+        }
+
+        component.Paused = false;
+        component.PausedByUser = false;
+
+        if (component.StepStarted)
+            component.StepStartedAt += _timing.CurTime - component.PausedAt;
+
+        component.PausedAt = default;
+        EnsureComp<ActiveProgramBotComponent>(ent);
         UpdateUi(ent);
     }
 
     private void StopProgram(Entity<ProgramBotComponent> ent)
     {
         var component = ent.Comp;
-        RemCompDeferred<ActiveProgramBotComponent>(ent);
         StopMovement(ent.Owner);
         component.IsRunning = false;
         component.Paused = false;
+        component.PausedByUser = false;
         component.PausedAt = default;
         component.CurrentStep = -1;
         component.StepStarted = false;

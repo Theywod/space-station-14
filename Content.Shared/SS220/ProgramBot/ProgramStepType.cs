@@ -10,7 +10,6 @@ public enum ProgramStepType : byte
 {
     MoveToCoordinates,
     MoveByOffset,
-    Action,
     Wait,
     DropContents,
     PourContents,

@@ -22,6 +22,7 @@ public sealed class ProgramBotBoundUserInterface(EntityUid owner, Enum uiKey) : 
         _window.OnAddStep += message => SendMessage(message);
         _window.OnRemoveStep += index => SendMessage(new ProgramBotRemoveStepMessage(index));
         _window.OnStart += () => SendMessage(new ProgramBotStartMessage());
+        _window.OnPause += () => SendMessage(new ProgramBotPauseMessage());
         _window.OnStop += () => SendMessage(new ProgramBotStopMessage());
         _window.OnLoopChanged += loop => SendMessage(new ProgramBotSetLoopMessage(loop));
     }

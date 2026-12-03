@@ -134,6 +134,11 @@ public sealed class ProgramBotStartMessage : BoundUserInterfaceMessage
 }
 
 [Serializable, NetSerializable]
+public sealed class ProgramBotPauseMessage : BoundUserInterfaceMessage
+{
+}
+
+[Serializable, NetSerializable]
 public sealed class ProgramBotStopMessage : BoundUserInterfaceMessage
 {
 }

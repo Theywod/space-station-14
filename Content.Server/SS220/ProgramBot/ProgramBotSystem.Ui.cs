@@ -20,6 +20,7 @@ public sealed partial class ProgramBotSystem
             subs.Event<ProgramBotAddStepMessage>(OnAddStep);
             subs.Event<ProgramBotRemoveStepMessage>(OnRemoveStep);
             subs.Event<ProgramBotStartMessage>(OnStart);
+            subs.Event<ProgramBotPauseMessage>(OnPause);
             subs.Event<ProgramBotStopMessage>(OnStop);
             subs.Event<ProgramBotSetLoopMessage>(OnSetLoop);
         });
@@ -92,11 +93,21 @@ public sealed partial class ProgramBotSystem
     {
         var component = ent.Comp;
 
-        if (component.IsRunning || component.Steps.Length == 0)
+        if (component.Steps.Length == 0)
             return;
+
+        if (component.IsRunning)
+        {
+            if (!component.Paused)
+                return;
+
+            Resume(ent);
+            return;
+        }
 
         component.IsRunning = true;
         component.Paused = false;
+        component.PausedByUser = false;
         component.PausedAt = default;
         component.CurrentStep = 0;
         component.ErrorStep = -1;
@@ -111,6 +122,16 @@ public sealed partial class ProgramBotSystem
 
         EnsureComp<ActiveProgramBotComponent>(ent);
         UpdateUi(ent);
+    }
+
+    private void OnPause(Entity<ProgramBotComponent> ent, ref ProgramBotPauseMessage msg)
+    {
+        var component = ent.Comp;
+
+        if (!component.IsRunning || component.Paused)
+            return;
+
+        Pause(ent, byUser: true);
     }
 
     private void OnStop(Entity<ProgramBotComponent> ent, ref ProgramBotStopMessage msg)

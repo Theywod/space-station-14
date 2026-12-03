@@ -3,7 +3,9 @@
 namespace Content.Server.SS220.ProgramBot;
 
 /// <summary>
-/// Marks bots with a running, unpaused program so <see cref="ProgramBotSystem"/> updates only those bots each tick.
+/// Added when a program starts or resumes. The marker can remain on paused or stopped bots;
+/// <see cref="ProgramBotSystem"/> checks <see cref="ProgramBotComponent.IsRunning"/> and
+/// <see cref="ProgramBotComponent.Paused"/> before updating.
 /// </summary>
 [RegisterComponent]
 public sealed partial class ActiveProgramBotComponent : Component
