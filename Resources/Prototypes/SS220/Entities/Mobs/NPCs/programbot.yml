@@ -25,6 +25,17 @@
       enum.ProgramBotUiKey.Key:
         type: ProgramBotBoundUserInterface
   - type: ProgramBot
+  - type: DeviceLinkSink
+    ports:
+    - Trigger
+  - type: DeviceNetwork
+    deviceNetId: Wireless
+    receiveFrequencyId: BasicDevice
+  - type: WirelessNetworkConnection
+    range: 15
+  - type: AccessReader
+    access: [[ "Research" ]]
+  - type: ActivatableUIRequiresAccess
 
 - type: entity
   parent: MobProgramBot
@@ -33,6 +44,7 @@
   description: A programmable utility bot with a cargo container.
   components:
   - type: Storage
+    clickInsert: false
     grid:
     - 0,0,6,3
     maxItemSize: Huge
@@ -99,15 +111,15 @@
   - type: Destructible
     thresholds:
     - trigger:
-        !type: DamageTrigger
+        !type:DamageTrigger
         damage: 100
       behaviors:
-      - !type: TriggerBehavior
+      - !type:TriggerBehavior
     - trigger:
-        !type: DamageTrigger
+        !type:DamageTrigger
         damage: 120
       behaviors:
-      - !type: SpillBehavior
+      - !type:SpillBehavior
         solution: tank
-      - !type: DoActsBehavior
+      - !type:DoActsBehavior
         acts: [ "Destruction" ]

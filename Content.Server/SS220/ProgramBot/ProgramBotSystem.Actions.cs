@@ -81,21 +81,30 @@ public sealed partial class ProgramBotSystem
     {
         _collectionCandidates.Clear();
         _lookup.GetEntitiesInRange(ent.Owner, ent.Comp.AreaInsertRadius, _collectionCandidates, LookupFlags.Dynamic | LookupFlags.Sundries);
+
+        var collected = 0;
         foreach (var uid in _collectionCandidates)
         {
-            if (!_itemQuery.TryGetComponent(uid, out var item) || TerminatingOrDeleted(uid) ||
-                _container.IsEntityInContainer(uid) || !_storage.CanInsert(ent.Owner, uid, out _, ent.Comp, item) ||
+            if (collected >= StorageComponent.AreaPickupLimit)
+                break;
+
+            if (uid == ent.Owner || TerminatingOrDeleted(uid) ||
+                _container.IsEntityInContainer(uid) ||
+                !_itemQuery.TryGetComponent(uid, out var item) ||
+                !_storage.CanInsert(ent.Owner, uid, out _, ent.Comp, item) ||
                 !_interaction.InRangeUnobstructed(ent.Owner, uid))
             {
                 continue;
             }
 
-            _storage.Insert(ent.Owner, uid, out _, storageComp: ent.Comp, playSound: false);
+            if (_storage.Insert(ent.Owner, uid, out _, storageComp: ent.Comp, playSound: false))
+                collected++;
         }
     }
 
-    private bool TryDropStorageContents(Entity<ProgramBotComponent> ent)
+    private bool TryDropStorageContents(Entity<ProgramBotComponent> ent, out int remaining)
     {
+        remaining = 0;
         if (!_storageQuery.TryGetComponent(ent.Owner, out var storage))
             return false;
 
@@ -119,7 +128,8 @@ public sealed partial class ProgramBotSystem
                     success &= _container.Remove(item, container, destination: coords);
             }
 
-            return success;
+            remaining = container.Count;
+            return success || remaining == 0;
         }
         finally
         {
@@ -129,12 +139,8 @@ public sealed partial class ProgramBotSystem
 
     private bool TryPourLiquid(Entity<ProgramBotComponent> ent, int amount)
     {
-        var xform = Transform(ent.Owner);
-        if (amount <= 0 || xform.GridUid == null ||
-            !_solution.TryGetSolution(ent.Owner, TankSolution, out var solutionEnt, out var solution))
-        {
+        if (amount <= 0 || !_solution.TryGetSolution(ent.Owner, TankSolution, out var solutionEnt, out var solution))
             return false;
-        }
 
         var volume = solution.Volume;
         if (volume <= 0)
@@ -142,7 +148,8 @@ public sealed partial class ProgramBotSystem
 
         var quantity = amount >= volume.Double() ? volume : FixedPoint2.New(amount);
         var spilled = _solution.SplitSolution(solutionEnt.Value, quantity);
-        _puddle.TrySpillAt(xform.Coordinates, spilled, out _);
+        // Like the bucket's spill verb, pouring consumes the liquid even when no puddle forms.
+        _puddle.TrySpillAt(Transform(ent.Owner).Coordinates, spilled, out _);
         return true;
     }
 }

@@ -15,6 +15,10 @@
             <Label Text="{Loc programbot-ui-step-type}" VerticalAlignment="Center"/>
             <OptionButton Name="TypeOption" HorizontalExpand="True"/>
         </BoxContainer>
+        <BoxContainer Orientation="Vertical" SeparationOverride="2">
+            <Label Text="{Loc programbot-ui-step-description}" StyleClasses="LabelKeyText"/>
+            <RichTextLabel Name="StepDescriptionLabel" MaxWidth="400" StyleClasses="LabelSubText"/>
+        </BoxContainer>
         <BoxContainer Name="CoordsContainer" Orientation="Horizontal">
             <Label Text="{Loc programbot-ui-x}" VerticalAlignment="Center"/>
             <LineEdit Name="XLineEdit" HorizontalExpand="True"/>
@@ -25,6 +29,10 @@
         <BoxContainer Name="DurationContainer" Orientation="Horizontal" Visible="False">
             <Label Text="{Loc programbot-ui-duration}" VerticalAlignment="Center"/>
             <LineEdit Name="DurationLineEdit" HorizontalExpand="True"/>
+        </BoxContainer>
+        <BoxContainer Name="SignalDurationContainer" Orientation="Horizontal" Visible="False">
+            <Label Text="{Loc programbot-ui-signal-duration}" VerticalAlignment="Center"/>
+            <LineEdit Name="SignalDurationLineEdit" HorizontalExpand="True"/>
         </BoxContainer>
         <BoxContainer Name="AmountContainer" Orientation="Horizontal" Visible="False">
             <Label Text="{Loc programbot-ui-amount}" VerticalAlignment="Center"/>

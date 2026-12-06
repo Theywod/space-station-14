@@ -1,5 +1,7 @@
 // © SS220, An EULA/CLA with a hosting restriction, full text: https://raw.githubusercontent.com/SerbiaStrong-220/space-station-14/master/CLA.txt
 
+using System;
+using Content.Shared.DeviceLinking;
 using Content.Shared.Mobs;
 using Content.Shared.Mobs.Components;
 using Content.Shared.SS220.ProgramBot;
@@ -19,6 +21,7 @@ public sealed partial class ProgramBotSystem : EntitySystem
         InitializeUi();
         InitializeMovement();
         InitializeActions();
+        InitializeSignal();
 
         SubscribeLocalEvent<ProgramBotComponent, MobStateChangedEvent>(OnMobStateChanged);
         SubscribeLocalEvent<ProgramBotComponent, ComponentShutdown>(OnShutdown);
@@ -31,7 +34,7 @@ public sealed partial class ProgramBotSystem : EntitySystem
         var query = EntityQueryEnumerator<ActiveProgramBotComponent, ProgramBotComponent>();
         while (query.MoveNext(out var uid, out _, out var component))
         {
-            // The marker remains on paused or stopped bots; only update active programs.
+            // Deferred marker removal takes effect at the end of the tick.
             if (component.IsRunning && !component.Paused)
                 UpdateStep((uid, component));
         }
@@ -66,22 +69,19 @@ public sealed partial class ProgramBotSystem : EntitySystem
 
             switch (step.Type)
             {
-                case ProgramStepType.Wait:
-                    StopMovement(ent.Owner);
-                    if (step.Duration <= 0)
-                        FailStep(ent, $"invalid wait duration {step.Duration}");
-                    return;
                 case ProgramStepType.DropContents:
-                    if (TryDropStorageContents(ent))
+                    if (TryDropStorageContents(ent, out var remaining))
                         CompleteStep(ent);
+                    else if (remaining > 0)
+                        FailStep(ent, $"could not unload storage, {remaining} items remained", remaining);
                     else
-                        FailStep(ent, "could not unload storage");
+                        FailStep(ent, "missing storage");
                     return;
                 case ProgramStepType.PourContents:
                     if (TryPourLiquid(ent, step.Amount))
                         CompleteStep(ent);
                     else
-                        FailStep(ent, "cannot pour the requested amount here or the tank is missing");
+                        FailStep(ent, "invalid pour amount or missing tank");
                     return;
                 case ProgramStepType.MoveToCoordinates:
                 case ProgramStepType.MoveByOffset:
@@ -93,9 +93,9 @@ public sealed partial class ProgramBotSystem : EntitySystem
             }
         }
 
-        if (step.Type == ProgramStepType.Wait)
+        if (step.Type is ProgramStepType.Wait or ProgramStepType.WaitForSignal)
         {
-            if (_timing.CurTime - component.StepStartedAt >= TimeSpan.FromSeconds(step.Duration))
+            if (_timing.CurTime - component.StepStartedAt >= step.Duration)
                 CompleteStep(ent);
             return;
         }
@@ -128,6 +128,37 @@ public sealed partial class ProgramBotSystem : EntitySystem
         StopMovement(ent.Owner);
     }
 
+    private bool TryEnterCurrentStep(Entity<ProgramBotComponent> ent)
+    {
+        var component = ent.Comp;
+        component.StepStarted = false;
+        component.StepStartedAt = default;
+        component.CurrentTarget = default;
+        var step = component.Steps[component.CurrentStep];
+        if (step.Type is not (ProgramStepType.Wait or ProgramStepType.WaitForSignal))
+            return true;
+
+        if (!ProgramStep.IsValidWaitDuration(step.Type, step.Duration))
+        {
+            FailStep(ent, $"invalid wait duration {step.Duration}");
+            return false;
+        }
+
+        if (step.Type == ProgramStepType.WaitForSignal)
+        {
+            if (!TryComp<DeviceLinkSinkComponent>(ent.Owner, out var sink) ||
+                Array.IndexOf(_deviceLink.GetSinkPortIds((ent.Owner, sink)), SignalSinkPort) < 0)
+            {
+                FailStep(ent, "missing Trigger sink port");
+                return false;
+            }
+        }
+
+        component.StepStartedAt = _timing.CurTime;
+        component.StepStarted = true;
+        return true;
+    }
+
     private void CompleteStep(Entity<ProgramBotComponent> ent)
     {
         var component = ent.Comp;
@@ -146,13 +177,11 @@ public sealed partial class ProgramBotSystem : EntitySystem
         }
 
         StopMovement(ent.Owner);
-        component.StepStarted = false;
-        component.CurrentTarget = default;
-        if (component.CurrentStep != previousStep)
+        if (TryEnterCurrentStep(ent) && component.CurrentStep != previousStep)
             UpdateUi(ent);
     }
 
-    private void FailStep(Entity<ProgramBotComponent> ent, string reason)
+    private void FailStep(Entity<ProgramBotComponent> ent, string reason, int undroppedItemCount = 0)
     {
         var component = ent.Comp;
         var xform = Transform(ent.Owner);
@@ -162,7 +191,7 @@ public sealed partial class ProgramBotSystem : EntitySystem
             var step = component.Steps[component.CurrentStep];
             stepInfo = step.Type switch
             {
-                ProgramStepType.Wait => $"{step.Type} ({step.Duration}s)",
+                ProgramStepType.Wait or ProgramStepType.WaitForSignal => $"{step.Type} ({step.Duration})",
                 ProgramStepType.DropContents or ProgramStepType.Collect or ProgramStepType.Announce => $"{step.Type}",
                 ProgramStepType.PourContents => $"{step.Type} ({step.Amount} units)",
                 _ => $"{step.Type} ({step.X}, {step.Y})"
@@ -173,6 +202,7 @@ public sealed partial class ProgramBotSystem : EntitySystem
             $"Coords: {xform.Coordinates}, map: {xform.MapID}, grid: {xform.GridUid}, target: {component.CurrentTarget}");
 
         component.ErrorStep = component.CurrentStep;
+        component.UndroppedItemCount = undroppedItemCount;
         StopProgram(ent);
         UpdateUi(ent);
     }
@@ -182,15 +212,18 @@ public sealed partial class ProgramBotSystem : EntitySystem
         var component = ent.Comp;
         if (component.Paused)
         {
-            if (byUser)
-                component.PausedByUser = true;
+            if (!byUser || component.PausedByUser)
+                return;
 
+            component.PausedByUser = true;
+            UpdateUi(ent);
             return;
         }
 
         component.Paused = true;
         component.PausedByUser = byUser;
         component.PausedAt = _timing.CurTime;
+        RemCompDeferred<ActiveProgramBotComponent>(ent);
         StopMovement(ent.Owner);
         UpdateUi(ent);
     }
@@ -222,6 +255,7 @@ public sealed partial class ProgramBotSystem : EntitySystem
     private void StopProgram(Entity<ProgramBotComponent> ent)
     {
         var component = ent.Comp;
+        RemCompDeferred<ActiveProgramBotComponent>(ent);
         StopMovement(ent.Owner);
         component.IsRunning = false;
         component.Paused = false;

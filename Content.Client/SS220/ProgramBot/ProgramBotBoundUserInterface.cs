@@ -19,8 +19,9 @@ public sealed class ProgramBotBoundUserInterface(EntityUid owner, Enum uiKey) : 
         base.Open();
 
         _window = this.CreateWindow<ProgramBotWindow>();
+        _window.OnRequestSteps += () => SendMessage(new ProgramBotRequestStepsMessage());
         _window.OnAddStep += message => SendMessage(message);
-        _window.OnRemoveStep += index => SendMessage(new ProgramBotRemoveStepMessage(index));
+        _window.OnRemoveStep += message => SendMessage(message);
         _window.OnStart += () => SendMessage(new ProgramBotStartMessage());
         _window.OnPause += () => SendMessage(new ProgramBotPauseMessage());
         _window.OnStop += () => SendMessage(new ProgramBotStopMessage());
@@ -33,5 +34,12 @@ public sealed class ProgramBotBoundUserInterface(EntityUid owner, Enum uiKey) : 
 
         if (state is ProgramBotBuiState msg)
             _window?.UpdateState(msg);
+    }
+
+    protected override void ReceiveMessage(BoundUserInterfaceMessage message)
+    {
+        base.ReceiveMessage(message);
+        if (message is ProgramBotStepsMessage program)
+            _window?.SetSteps(program);
     }
 }

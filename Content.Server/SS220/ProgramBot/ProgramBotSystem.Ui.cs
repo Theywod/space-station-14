@@ -1,7 +1,9 @@
 // © SS220, An EULA/CLA with a hosting restriction, full text: https://raw.githubusercontent.com/SerbiaStrong-220/space-station-14/master/CLA.txt
 
+using Content.Server.Chat.Managers;
 using Content.Shared.Mobs;
 using Content.Shared.Mobs.Components;
+using Content.Shared.Popups;
 using Content.Shared.SS220.ProgramBot;
 
 namespace Content.Server.SS220.ProgramBot;
@@ -11,12 +13,16 @@ public sealed partial class ProgramBotSystem
     private const int MaxSteps = 64;
 
     [Dependency] private SharedUserInterfaceSystem _ui = default!;
+    [Dependency] private IChatManager _chatManager = default!;
+    [Dependency] private IChatSanitizationManager _chatSanitizer = default!;
+    [Dependency] private SharedPopupSystem _popup = default!;
 
     private void InitializeUi()
     {
         Subs.BuiEvents<ProgramBotComponent>(ProgramBotUiKey.Key, subs =>
         {
             subs.Event<BoundUIOpenedEvent>(OnUiOpened);
+            subs.Event<ProgramBotRequestStepsMessage>(OnRequestSteps);
             subs.Event<ProgramBotAddStepMessage>(OnAddStep);
             subs.Event<ProgramBotRemoveStepMessage>(OnRemoveStep);
             subs.Event<ProgramBotStartMessage>(OnStart);
@@ -29,6 +35,12 @@ public sealed partial class ProgramBotSystem
     private void OnUiOpened(Entity<ProgramBotComponent> ent, ref BoundUIOpenedEvent args)
     {
         UpdateUi(ent);
+    }
+
+    private void OnRequestSteps(Entity<ProgramBotComponent> ent, ref ProgramBotRequestStepsMessage msg)
+    {
+        _ui.ServerSendUiMessage(ent.Owner, ProgramBotUiKey.Key,
+            new ProgramBotStepsMessage(ent.Comp.ProgramRevision, ent.Comp.Steps), msg.Actor);
     }
 
     private void OnAddStep(Entity<ProgramBotComponent> ent, ref ProgramBotAddStepMessage msg)
@@ -48,11 +60,16 @@ public sealed partial class ProgramBotSystem
                 step.X = msg.X;
                 step.Y = msg.Y;
                 break;
-            case ProgramStepType.Wait when msg.Duration > 0:
+            case ProgramStepType.Wait or ProgramStepType.WaitForSignal when ProgramStep.IsValidWaitDuration(msg.Type, msg.Duration):
                 step.Duration = msg.Duration;
                 break;
-            case ProgramStepType.Announce when ProgramStep.IsValidAnnouncement(msg.Announcement, component.MaxAnnouncementLength):
-                step.Announcement = msg.Announcement.Trim();
+            case ProgramStepType.Announce:
+                if (!TryPrepareAnnouncement(msg.Actor, msg.Announcement, component.MaxAnnouncementLength, out step.Announcement))
+                {
+                    _popup.PopupEntity(Loc.GetString("programbot-ui-error-filtered-announcement",
+                        ("limit", component.MaxAnnouncementLength)), ent.Owner, msg.Actor);
+                    return;
+                }
                 break;
             case ProgramStepType.PourContents when msg.Amount > 0 && HasTank(ent):
                 step.Amount = msg.Amount;
@@ -64,17 +81,29 @@ public sealed partial class ProgramBotSystem
                 return;
         }
 
-        // Published UI states share this array. Replace it on edits.
-        component.Steps = [.. component.Steps, step];
-        component.ErrorStep = -1;
-        UpdateUi(ent);
+        SetProgramSteps(ent, [.. component.Steps, step]);
+    }
+
+    private bool TryPrepareAnnouncement(EntityUid author, string text, int maxLength, out string announcement)
+    {
+        announcement = string.Empty;
+        if (!ProgramStep.IsValidAnnouncement(text, maxLength))
+            return false;
+
+        var cleaned = _chatManager.DeleteProhibitedCharacters(text, author);
+        cleaned = _chat.ReplaceWords(cleaned.Trim());
+        cleaned = _chat.SanitizeMessageReplaceWords(cleaned);
+        _chatSanitizer.TrySanitizeEmoteShorthands(cleaned, author, out announcement, out _);
+        announcement = announcement.Trim();
+        return _chatSanitizer.CheckNoEnglish(author, announcement) &&
+            ProgramStep.IsValidAnnouncement(announcement, maxLength);
     }
 
     private void OnRemoveStep(Entity<ProgramBotComponent> ent, ref ProgramBotRemoveStepMessage msg)
     {
         var component = ent.Comp;
 
-        if (component.IsRunning)
+        if (component.IsRunning || msg.ProgramRevision != component.ProgramRevision)
             return;
 
         if (msg.Index < 0 || msg.Index >= component.Steps.Length)
@@ -84,8 +113,15 @@ public sealed partial class ProgramBotSystem
         var remaining = new ProgramStep[steps.Length - 1];
         Array.Copy(steps, remaining, msg.Index);
         Array.Copy(steps, msg.Index + 1, remaining, msg.Index, remaining.Length - msg.Index);
-        component.Steps = remaining;
-        component.ErrorStep = -1;
+        SetProgramSteps(ent, remaining);
+    }
+
+    private void SetProgramSteps(Entity<ProgramBotComponent> ent, ProgramStep[] steps)
+    {
+        ent.Comp.Steps = steps;
+        ent.Comp.ProgramRevision++;
+        ent.Comp.ErrorStep = -1;
+        ent.Comp.UndroppedItemCount = 0;
         UpdateUi(ent);
     }
 
@@ -111,9 +147,11 @@ public sealed partial class ProgramBotSystem
         component.PausedAt = default;
         component.CurrentStep = 0;
         component.ErrorStep = -1;
-        component.StepStarted = false;
-        component.StepStartedAt = default;
-        component.CurrentTarget = default;
+        component.UndroppedItemCount = 0;
+        StopMovement(ent.Owner);
+        if (!TryEnterCurrentStep(ent))
+            return;
+
         if (!TryComp<MobStateComponent>(ent, out var mobState) || mobState.CurrentState != MobState.Alive)
         {
             Pause(ent);
@@ -126,9 +164,7 @@ public sealed partial class ProgramBotSystem
 
     private void OnPause(Entity<ProgramBotComponent> ent, ref ProgramBotPauseMessage msg)
     {
-        var component = ent.Comp;
-
-        if (!component.IsRunning || component.Paused)
+        if (!ent.Comp.IsRunning)
             return;
 
         Pause(ent, byUser: true);
@@ -145,7 +181,7 @@ public sealed partial class ProgramBotSystem
 
     private void OnSetLoop(Entity<ProgramBotComponent> ent, ref ProgramBotSetLoopMessage msg)
     {
-        if (ent.Comp.Loop == msg.Loop)
+        if (ent.Comp.IsRunning || ent.Comp.Loop == msg.Loop)
             return;
 
         ent.Comp.Loop = msg.Loop;
@@ -163,12 +199,14 @@ public sealed partial class ProgramBotSystem
             ent.Owner,
             ProgramBotUiKey.Key,
             new ProgramBotBuiState(
-                component.Steps,
+                component.ProgramRevision,
                 component.IsRunning,
                 component.Paused,
+                component.PausedByUser,
                 component.Loop,
                 component.CurrentStep,
                 component.ErrorStep,
+                component.UndroppedItemCount,
                 MaxSteps,
                 component.MaxAnnouncementLength,
                 hasStorage,

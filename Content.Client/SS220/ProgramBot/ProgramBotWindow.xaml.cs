@@ -14,26 +14,29 @@ namespace Content.Client.SS220.ProgramBot;
 public sealed partial class ProgramBotWindow : DefaultWindow
 {
     public event Action<ProgramBotAddStepMessage>? OnAddStep;
-    public event Action<int>? OnRemoveStep;
+    public event Action<ProgramBotRemoveStepMessage>? OnRemoveStep;
     public event Action? OnStart;
     public event Action? OnPause;
     public event Action? OnStop;
     public event Action<bool>? OnLoopChanged;
+    public event Action? OnRequestSteps;
 
     private ProgramBotBuiState? _state;
+    private bool _stepsLoaded;
     private bool _updatingLoop;
 
     public ProgramBotWindow()
     {
         RobustXamlLoader.Load(this);
 
-        TypeOption.AddItem(Loc.GetString("programbot-ui-step-move-to"), (int)ProgramStepType.MoveToCoordinates);
-        TypeOption.AddItem(Loc.GetString("programbot-ui-step-move-by"), (int)ProgramStepType.MoveByOffset);
-        TypeOption.AddItem(Loc.GetString("programbot-ui-step-stop"), (int)ProgramStepType.Wait);
-        TypeOption.AddItem(Loc.GetString("programbot-ui-step-drop"), (int)ProgramStepType.DropContents);
-        TypeOption.AddItem(Loc.GetString("programbot-ui-step-collect"), (int)ProgramStepType.Collect);
-        TypeOption.AddItem(Loc.GetString("programbot-ui-step-pour"), (int)ProgramStepType.PourContents);
-        TypeOption.AddItem(Loc.GetString("programbot-ui-step-announce"), (int)ProgramStepType.Announce);
+        AddStepType(ProgramStepType.MoveToCoordinates);
+        AddStepType(ProgramStepType.MoveByOffset);
+        AddStepType(ProgramStepType.Wait);
+        AddStepType(ProgramStepType.WaitForSignal);
+        AddStepType(ProgramStepType.DropContents);
+        AddStepType(ProgramStepType.Collect);
+        AddStepType(ProgramStepType.PourContents);
+        AddStepType(ProgramStepType.Announce);
         TypeOption.SelectId((int)ProgramStepType.MoveToCoordinates);
         TypeOption.OnItemSelected += args =>
         {
@@ -41,6 +44,7 @@ public sealed partial class ProgramBotWindow : DefaultWindow
             UpdateInputVisibility();
         };
         DurationLineEdit.Text = "5";
+        SignalDurationLineEdit.Text = ProgramStep.DefaultSignalWaitMinutes.ToString();
         AmountLineEdit.Text = "100";
         AnnouncementLineEdit.IsValid = text => ProgramStep.FitsAnnouncementField(text, _state?.MaxAnnouncementLength ?? 0);
 
@@ -72,6 +76,7 @@ public sealed partial class ProgramBotWindow : DefaultWindow
                 ("limit", state.MaxAnnouncementLength));
         }
 
+        var previous = _state;
         _state = state;
         TypeOption.SetItemDisabled(TypeOption.GetIdx((int)ProgramStepType.DropContents), !state.CanDrop);
         TypeOption.SetItemDisabled(TypeOption.GetIdx((int)ProgramStepType.Collect), !state.CanCollect);
@@ -81,59 +86,28 @@ public sealed partial class ProgramBotWindow : DefaultWindow
             ((ProgramStepType)TypeOption.SelectedId == ProgramStepType.PourContents && !state.CanPour))
         {
             TypeOption.SelectId((int)ProgramStepType.MoveToCoordinates);
+            UpdateInputVisibility();
         }
 
-        StepsList.Clear();
-
-        for (var i = 0; i < state.Steps.Length; i++)
+        if (previous?.ProgramRevision != state.ProgramRevision)
         {
-            var step = state.Steps[i];
-            var type = step.Type switch
+            _stepsLoaded = false;
+            StepsList.Clear();
+            OnRequestSteps?.Invoke();
+        }
+        else if (previous != null)
+        {
+            if (previous.CurrentStep != state.CurrentStep)
             {
-                ProgramStepType.MoveToCoordinates => Loc.GetString("programbot-ui-step-move-to"),
-                ProgramStepType.MoveByOffset => Loc.GetString("programbot-ui-step-move-by"),
-                ProgramStepType.Wait => Loc.GetString("programbot-ui-step-stop"),
-                ProgramStepType.DropContents => Loc.GetString("programbot-ui-step-drop"),
-                ProgramStepType.Collect => Loc.GetString("programbot-ui-step-collect"),
-                ProgramStepType.PourContents => Loc.GetString("programbot-ui-step-pour"),
-                ProgramStepType.Announce => Loc.GetString("programbot-ui-step-announce"),
-                _ => Loc.GetString("programbot-ui-step-unknown")
-            };
-            var text = step.Type switch
+                RefreshStep(previous.CurrentStep);
+                RefreshStep(state.CurrentStep);
+            }
+
+            if (previous.ErrorStep != state.ErrorStep)
             {
-                ProgramStepType.Announce => Loc.GetString(
-                    "programbot-ui-step-announcement",
-                    ("number", i + 1),
-                    ("type", type),
-                    ("message", step.Announcement)),
-                ProgramStepType.Wait => Loc.GetString(
-                    "programbot-ui-step-wait",
-                    ("number", i + 1),
-                    ("type", type),
-                    ("duration", step.Duration)),
-                ProgramStepType.DropContents or ProgramStepType.Collect => Loc.GetString(
-                    "programbot-ui-step-no-args",
-                    ("number", i + 1),
-                    ("type", type)),
-                ProgramStepType.PourContents => Loc.GetString(
-                    "programbot-ui-step-pour-amount",
-                    ("number", i + 1),
-                    ("type", type),
-                    ("amount", step.Amount)),
-                _ => Loc.GetString(
-                    "programbot-ui-step",
-                    ("number", i + 1),
-                    ("type", type),
-                    ("x", step.X),
-                    ("y", step.Y))
-            };
-
-            if (i == state.CurrentStep)
-                text = $"> {text}";
-            else if (i == state.ErrorStep)
-                text = $"! {text}";
-
-            StepsList.AddItem(text).Metadata = i;
+                RefreshStep(previous.ErrorStep);
+                RefreshStep(state.ErrorStep);
+            }
         }
 
         var statusKey = state.Running
@@ -141,7 +115,12 @@ public sealed partial class ProgramBotWindow : DefaultWindow
             : (state.ErrorStep >= 0 ? "programbot-ui-status-error" : "programbot-ui-status-stopped");
         StatusLabel.Text = Loc.GetString("programbot-ui-status", ("status", Loc.GetString(statusKey)));
 
-        if (state.ErrorStep >= 0)
+        if (state.UndroppedItemCount > 0)
+        {
+            HintLabel.Text = Loc.GetString("programbot-ui-error-unload",
+                ("number", state.ErrorStep + 1), ("count", state.UndroppedItemCount));
+        }
+        else if (state.ErrorStep >= 0)
             HintLabel.Text = Loc.GetString("programbot-ui-error-step", ("number", state.ErrorStep + 1));
         else if (state.Paused)
             HintLabel.Text = Loc.GetString("programbot-ui-hint-paused");
@@ -153,27 +132,112 @@ public sealed partial class ProgramBotWindow : DefaultWindow
         _updatingLoop = false;
 
         UpdateButtons();
-        UpdateInputVisibility();
+    }
+
+    public void SetSteps(ProgramBotStepsMessage program)
+    {
+        if (_state == null || _state.ProgramRevision != program.Revision || _stepsLoaded)
+            return;
+
+        var items = new ItemList.Item[program.Steps.Length];
+        for (var i = 0; i < items.Length; i++)
+        {
+            var text = FormatStep(program.Steps[i], i);
+            items[i] = new ItemList.Item(StepsList) { Text = MarkStep(text, i, _state), Metadata = text };
+        }
+
+        StepsList.Add(items);
+        _stepsLoaded = true;
+        UpdateButtons();
+    }
+
+    private void RefreshStep(int index)
+    {
+        if (_state != null && index >= 0 && index < StepsList.Count && StepsList[index].Metadata is string text)
+            StepsList[index].Text = MarkStep(text, index, _state);
+    }
+
+    private static string MarkStep(string text, int index, ProgramBotBuiState state)
+    {
+        if (index == state.CurrentStep)
+            return $"> {text}";
+
+        return index == state.ErrorStep ? $"! {text}" : text;
+    }
+
+    private void AddStepType(ProgramStepType type)
+    {
+        TypeOption.AddItem(GetStepName(type), (int)type);
+    }
+
+    private static string GetStepName(ProgramStepType type)
+    {
+        return type switch
+        {
+            ProgramStepType.MoveToCoordinates => Loc.GetString("programbot-ui-step-move-to"),
+            ProgramStepType.MoveByOffset => Loc.GetString("programbot-ui-step-move-by"),
+            ProgramStepType.Wait => Loc.GetString("programbot-ui-step-stop"),
+            ProgramStepType.WaitForSignal => Loc.GetString("programbot-ui-step-wait-signal"),
+            ProgramStepType.DropContents => Loc.GetString("programbot-ui-step-drop"),
+            ProgramStepType.Collect => Loc.GetString("programbot-ui-step-collect"),
+            ProgramStepType.PourContents => Loc.GetString("programbot-ui-step-pour"),
+            ProgramStepType.Announce => Loc.GetString("programbot-ui-step-announce"),
+            _ => Loc.GetString("programbot-ui-step-unknown")
+        };
+    }
+
+    private static string FormatStep(ProgramStep step, int index)
+    {
+        var type = GetStepName(step.Type);
+        return step.Type switch
+        {
+            ProgramStepType.Wait => Loc.GetString(
+                "programbot-ui-step-wait",
+                ("number", index + 1),
+                ("type", type),
+                ("duration", step.Duration.TotalSeconds)),
+            ProgramStepType.WaitForSignal => Loc.GetString(
+                "programbot-ui-step-wait-signal-time",
+                ("number", index + 1),
+                ("type", type),
+                ("minutes", step.Duration.TotalMinutes)),
+            ProgramStepType.DropContents or ProgramStepType.Collect or ProgramStepType.Announce => Loc.GetString(
+                "programbot-ui-step-no-args",
+                ("number", index + 1),
+                ("type", type)),
+            ProgramStepType.PourContents => Loc.GetString(
+                "programbot-ui-step-pour-amount",
+                ("number", index + 1),
+                ("type", type),
+                ("amount", step.Amount)),
+            _ => Loc.GetString(
+                "programbot-ui-step",
+                ("number", index + 1),
+                ("type", type),
+                ("x", step.X),
+                ("y", step.Y))
+        };
     }
 
     private void UpdateButtons()
     {
         var running = _state?.Running ?? false;
         var paused = _state?.Paused ?? false;
-        var stepCount = _state?.Steps.Length ?? 0;
+        var stepCount = StepsList.Count;
         var maxSteps = _state?.MaxSteps ?? 0;
         var hasSelection = StepsList.GetSelected().Any();
 
-        AddButton.Disabled = running || stepCount >= maxSteps;
+        AddButton.Disabled = !_stepsLoaded || running || stepCount >= maxSteps;
         RemoveButton.Disabled = running || !hasSelection;
         StartButton.Disabled = (running && !paused) || stepCount == 0;
-        PauseButton.Disabled = !running || paused;
+        PauseButton.Disabled = _state is not { Running: true, PausedByUser: false };
         StopButton.Disabled = !running;
         LoopCheckBox.Disabled = running;
         TypeOption.Disabled = running;
         XLineEdit.Editable = !running;
         YLineEdit.Editable = !running;
         DurationLineEdit.Editable = !running;
+        SignalDurationLineEdit.Editable = !running;
         AmountLineEdit.Editable = !running;
         AnnouncementLineEdit.Editable = !running;
     }
@@ -186,16 +250,37 @@ public sealed partial class ProgramBotWindow : DefaultWindow
         CoordsContainer.Visible = isMove;
         CoordsHintLabel.Visible = isMove;
         DurationContainer.Visible = type == ProgramStepType.Wait;
+        SignalDurationContainer.Visible = type == ProgramStepType.WaitForSignal;
         AmountContainer.Visible = type == ProgramStepType.PourContents;
         AnnouncementContainer.Visible = type == ProgramStepType.Announce;
+        UpdateDescription();
+    }
+
+    private void UpdateDescription()
+    {
+        var type = (ProgramStepType)TypeOption.SelectedId;
+        var key = type switch
+        {
+            ProgramStepType.MoveToCoordinates => "programbot-ui-step-move-to-description",
+            ProgramStepType.MoveByOffset => "programbot-ui-step-move-by-description",
+            ProgramStepType.Wait => "programbot-ui-step-wait-description",
+            ProgramStepType.DropContents => "programbot-ui-step-drop-description",
+            ProgramStepType.Collect => "programbot-ui-step-collect-description",
+            ProgramStepType.PourContents => "programbot-ui-step-pour-description",
+            ProgramStepType.Announce => "programbot-ui-step-announce-description",
+            ProgramStepType.WaitForSignal => "programbot-ui-step-wait-signal-description",
+            _ => "programbot-ui-step-description-none"
+        };
+
+        StepDescriptionLabel.SetMessage(Loc.GetString(key, ("max", ProgramStep.MaxSignalWaitMinutes)));
     }
 
     private void OnAddPressed()
     {
-        if (_state == null || _state.Running)
+        if (_state == null || !_stepsLoaded || _state.Running)
             return;
 
-        if (_state.Steps.Length >= _state.MaxSteps)
+        if (StepsList.Count >= _state.MaxSteps)
         {
             HintLabel.Text = Loc.GetString("programbot-ui-error-max-steps");
             return;
@@ -204,7 +289,7 @@ public sealed partial class ProgramBotWindow : DefaultWindow
         var type = (ProgramStepType)TypeOption.SelectedId;
         var x = 0;
         var y = 0;
-        var duration = 0;
+        var duration = TimeSpan.Zero;
         var amount = 0;
         var announcement = string.Empty;
 
@@ -227,11 +312,23 @@ public sealed partial class ProgramBotWindow : DefaultWindow
         }
         else if (type == ProgramStepType.Wait)
         {
-            if (!int.TryParse(DurationLineEdit.Text, out duration) || duration <= 0)
+            if (!int.TryParse(DurationLineEdit.Text, out var seconds) || seconds <= 0)
             {
                 HintLabel.Text = Loc.GetString("programbot-ui-error-invalid-duration");
                 return;
             }
+            duration = TimeSpan.FromSeconds(seconds);
+        }
+        else if (type == ProgramStepType.WaitForSignal)
+        {
+            if (!int.TryParse(SignalDurationLineEdit.Text, out var minutes) ||
+                minutes < ProgramStep.MinSignalWaitMinutes || minutes > ProgramStep.MaxSignalWaitMinutes)
+            {
+                HintLabel.Text = Loc.GetString("programbot-ui-error-invalid-signal-duration",
+                    ("max", ProgramStep.MaxSignalWaitMinutes));
+                return;
+            }
+            duration = TimeSpan.FromMinutes(minutes);
         }
         else if (type is not (ProgramStepType.DropContents or ProgramStepType.Collect))
         {
@@ -263,19 +360,19 @@ public sealed partial class ProgramBotWindow : DefaultWindow
         if (_state == null || _state.Running)
             return;
 
-        if (StepsList.GetSelected().FirstOrDefault() is not { } item || item.Metadata is not int index)
+        if (StepsList.GetSelected().FirstOrDefault() is not { } item)
         {
             HintLabel.Text = Loc.GetString("programbot-ui-error-no-selection");
             return;
         }
 
         HintLabel.Text = string.Empty;
-        OnRemoveStep?.Invoke(index);
+        OnRemoveStep?.Invoke(new ProgramBotRemoveStepMessage(StepsList.IndexOf(item), _state.ProgramRevision));
     }
 
     private void OnStartPressed()
     {
-        if (_state == null || _state.Steps.Length == 0 || (_state.Running && !_state.Paused))
+        if (_state == null || StepsList.Count == 0 || (_state.Running && !_state.Paused))
             return;
 
         HintLabel.Text = string.Empty;
@@ -284,7 +381,7 @@ public sealed partial class ProgramBotWindow : DefaultWindow
 
     private void OnPausePressed()
     {
-        if (_state == null || !_state.Running || _state.Paused)
+        if (PauseButton.Disabled)
             return;
 
         HintLabel.Text = string.Empty;

@@ -61,8 +61,7 @@ public sealed partial class ProgramBotSystem
         DebugTools.Assert(component.StepStarted, "Tried to start movement without an active step.");
 
         EnsureComp<ActiveNPCComponent>(ent.Owner);
-        var steering = _steering.Register(ent.Owner, component.CurrentTarget);
-        steering.Range = ArrivalRange;
+        _steering.Register(ent.Owner, component.CurrentTarget, ArrivalRange);
     }
 
     private void StopMovement(EntityUid uid)
@@ -76,35 +75,37 @@ public sealed partial class ProgramBotSystem
     private void UpdateMovement(Entity<ProgramBotComponent> ent)
     {
         var component = ent.Comp;
+        var steering = _steeringQuery.CompOrNull(ent.Owner);
+        if (steering?.Status == SteeringStatus.InRange)
+        {
+            CompleteStep(ent);
+            return;
+        }
+
         if (_timing.CurTime - component.StepStartedAt > component.StepTimeout)
         {
             FailStep(ent, $"timeout after {component.StepTimeout.TotalSeconds:0.#}s");
             return;
         }
 
-        if (!_steeringQuery.TryGetComponent(ent.Owner, out var steering))
+        if (steering == null)
         {
             StartMovement(ent);
             return;
         }
 
-        switch (steering.Status)
-        {
-            case SteeringStatus.InRange:
-                CompleteStep(ent);
-                break;
-            case SteeringStatus.NoPath:
-                if (_moverQuery.TryGetComponent(ent.Owner, out var mover))
-                {
-                    Log.Warning(
-                        $"ProgramBot {ToPrettyString(ent.Owner)} NoPath: status={steering.Status}, " +
-                        $"failedPaths={steering.FailedPathCount}, pathNodes={steering.CurrentPath.Count}, " +
-                        $"canMove={mover.CanMove}, range={steering.Range}, " +
-                        $"bot={Transform(ent.Owner).Coordinates}, target={component.CurrentTarget}, steering={steering.Coordinates}");
-                }
+        if (steering.Status != SteeringStatus.NoPath)
+            return;
 
-                FailStep(ent, "steering NoPath");
-                break;
+        if (_moverQuery.TryGetComponent(ent.Owner, out var mover))
+        {
+            Log.Warning(
+                $"ProgramBot {ToPrettyString(ent.Owner)} NoPath: status={steering.Status}, " +
+                $"failedPaths={steering.FailedPathCount}, pathNodes={steering.CurrentPath.Count}, " +
+                $"canMove={mover.CanMove}, range={steering.Range}, " +
+                $"bot={Transform(ent.Owner).Coordinates}, target={component.CurrentTarget}, steering={steering.Coordinates}");
         }
+
+        FailStep(ent, "steering NoPath");
     }
 }

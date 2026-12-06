@@ -14,5 +14,6 @@ public enum ProgramStepType : byte
     DropContents,
     PourContents,
     Announce,
-    Collect
+    Collect,
+    WaitForSignal
 }
